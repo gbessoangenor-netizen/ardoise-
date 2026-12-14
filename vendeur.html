@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ma boutique en ligne</title>
+<style>
+  :root { --bg:#fff; --fg:#1a1a1a; --card:#f4f6f8; --main:#0a7d4f; --red:#c62828; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#111; --fg:#f2f2f2; --card:#1e1e1e; } }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; background: var(--bg); color: var(--fg); margin: 0 auto; padding: 16px; max-width: 480px; }
+  h1 { color: var(--main); margin: 0 0 4px; }
+  .card { background: var(--card); border-radius: 12px; padding: 14px; margin: 12px 0; }
+  input, select, button { width: 100%; padding: 12px; margin: 5px 0; border-radius: 8px; border: 1px solid #8884; font-size: 16px; background: var(--bg); color: var(--fg); }
+  button { background: var(--main); color: #fff; border: 0; font-weight: 600; cursor: pointer; }
+  button.alt { background: transparent; color: var(--main); border: 1px solid var(--main); }
+  .row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #8883; }
+  .row button { width: auto; padding: 6px 10px; background: var(--red); }
+  .hide { display: none; } .msg { color: var(--red); min-height: 1.2em; }
+  .lien { word-break: break-all; font-weight: 600; color: var(--main); }
+</style>
+</head>
+<body>
+<h1>Ma boutique en ligne</h1>
+<div class="msg" id="msg"></div>
+
+<div id="auth" class="card">
+  <input id="phone" type="tel" placeholder="Numéro de téléphone">
+  <input id="pass" type="password" placeholder="Mot de passe">
+  <button onclick="entrer('/login')">Se connecter</button>
+  <button class="alt" onclick="entrer('/register')">Créer un compte (7 jours gratuits)</button>
+</div>
+
+<div id="app" class="hide">
+  <div class="card">
+    <b>Ma boutique</b>
+    <input id="shop" placeholder="Nom de ta boutique">
+    <input id="wa" type="tel" placeholder="Numéro WhatsApp (ex: 22177xxxxxxx)">
+    <button onclick="boutique()">Enregistrer</button>
+    <div id="lien" class="lien"></div>
+  </div>
+
+  <div class="card">
+    <b>Ajouter un produit</b>
+    <input id="pn" placeholder="Nom du produit">
+    <input id="pp" type="number" placeholder="Prix (FCFA)">
+    <input id="pd" placeholder="Description (facultatif)">
+    <button onclick="ajouter()">Ajouter</button>
+  </div>
+
+  <div class="card" id="liste"></div>
+
+  <div class="card hide" id="abo">
+    <b>Ton abonnement a expiré. Ta boutique est cachée.</b>
+    <select id="plan">
+      <option value="mensuel">1 mois – 1 000 FCFA</option>
+      <option value="trimestriel">3 mois – 2 500 FCFA</option>
+      <option value="annuel">1 an – 9 000 FCFA</option>
+    </select>
+    <button onclick="payer()">Payer avec Wave / Orange / MTN</button>
+  </div>
+  <button class="alt" onclick="sortir()">Se déconnecter</button>
+</div>
+
+<script>
+let token = localStorage.getItem("token");
+const $ = (id) => document.getElementById(id);
+const safe = (t) => String(t).replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+
+async function api(url, body, method) {
+  const r = await fetch(url, {
+    method: method || (body ? "POST" : "GET"),
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  return { status: r.status, data: await r.json() };
+}
+function erreur(d) { $("msg").textContent = d.error || ""; }
+
+async function entrer(route) {
+  const { data } = await api(route, { phone: $("phone").value, password: $("pass").value });
+  if (!data.token) return erreur(data);
+  token = data.token; localStorage.setItem("token", token); erreur({}); charger();
+}
+
+async function charger() {
+  if (!token) return;
+  $("auth").classList.add("hide"); $("app").classList.remove("hide");
+  const moi = await api("/moi");
+  if (moi.status === 401) return sortir();
+  $("abo").classList.toggle("hide", moi.data.abonne);
+  const { data } = await api("/produits");
+  if (data.boutique) $("lien").innerHTML = "Ton lien à partager :<br>" + safe(data.boutique.lien);
+  $("liste").innerHTML = data.produits.map((p) =>
+    `<div class="row"><span>${safe(p.name)} – <b>${p.price.toLocaleString("fr-FR")} FCFA</b></span><button onclick="suppr(${p.id})">X</button></div>`
+  ).join("") || "Aucun produit pour l'instant.";
+}
+
+async function boutique() {
+  const { data } = await api("/boutique", { shop_name: $("shop").value, whatsapp: $("wa").value });
+  erreur(data); charger();
+}
+async function ajouter() {
+  const { data } = await api("/produits", { name: $("pn").value, price: $("pp").value, description: $("pd").value });
+  erreur(data); if (!data.error) { $("pn").value = $("pp").value = $("pd").value = ""; charger(); }
+}
+async function suppr(id) { const { data } = await api("/produits/" + id, {}, "DELETE"); erreur(data); charger(); }
+async function payer() {
+  const { data } = await api("/subscribe", { plan: $("plan").value });
+  if (data.payment_url) location.href = data.payment_url; else erreur(data);
+}
+function sortir() { localStorage.removeItem("token"); location.reload(); }
+charger();
+</script>
+</body>
+</html>
